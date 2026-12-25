@@ -46,13 +46,13 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
-          workspaces: hay
+          working-directory: hay
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets
-      - run: cargo test
-      - run: cargo build --release
+      - run: mbx clippy --all-targets
+      - run: mbx test
+      - run: mbx build --release
 
       # The differential test is the correctness property `hay` lives or dies by: identical
       # matches to ripgrep, only reordered. Three real defects surfaced here and nowhere else.
@@ -91,10 +91,11 @@ jobs:
         with:
           # Keep in sync with `rust-version` in hay/Cargo.toml.
           toolchain: "1.88"
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
-          workspaces: hay
-      - run: cargo check --all-targets
+          working-directory: hay
+          cache-key-suffix: msrv
+      - run: mbx check --all-targets
 
   audit:
     name: cargo audit
