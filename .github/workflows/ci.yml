@@ -48,6 +48,7 @@ jobs:
           components: rustfmt, clippy
       - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
+          version: "2.5.1"
           working-directory: hay
       - run: cargo fmt --check
       - run: mbx clippy --all-targets
@@ -93,6 +94,7 @@ jobs:
           toolchain: "1.88"
       - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
+          version: "2.5.1"
           working-directory: hay
           cache-key-suffix: msrv
       - run: mbx check --all-targets

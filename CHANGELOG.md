@@ -13,6 +13,8 @@ history lives in git and `memory/`.
 
 ### Changed
 
+- SWE-Explore now uses tar 8 to extract archives. The first run after the upgrade
+  rebuilds cached checkouts because the extraction policy records the parser version.
 - Agent instructions: the Homebrew formula step in `AGENTS.md` writes to the tap clone that
   `brew --repository mneves75/homebrew-tap` resolves, not a missing `../homebrew-tap`. A new
   `.claude/settings.json` refuses force-adding `corpus/` and removing or moving the release
