@@ -35,6 +35,13 @@ opt-level = 3
 lto = true
 strip = true
 
+[profile.fast-release]
+inherits = "release"
+opt-level = 2
+codegen-units = 256
+lto = false
+incremental = true
+
 [dev-dependencies]
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
