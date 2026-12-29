@@ -31,14 +31,14 @@
  */
 
 import {
-  chmodSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
   readdirSync, renameSync, rmSync,
-  symlinkSync, writeFileSync, type Stats,
+  symlinkSync, writeFileSync,
 } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
-import { create as createTar, Unpack, type ReadEntry } from "tar";
+import { create as createTar, extract, type ReadEntry } from "tar";
 
 import {
   ResultScan, bootstrapCI, mean, mulberry32, namesTheSameFile, randomizationP, rankOfAnswer,
@@ -627,7 +627,7 @@ export function validateSwePayload(value: unknown): SwePayload {
 // ── remote archive boundary ───────────────────────────────────────────────────
 
 export type ArchiveLimits = { expandedBytes: number; members: number; depth: number };
-type ArchiveGuard = ((path: string, entry: ReadEntry | Stats) => boolean) & {
+type ArchiveGuard = ((path: string, entry: ReadEntry) => boolean) & {
   violation: () => string | null;
   /** Members dropped without failing the archive — links, which are never written to disk. */
   skipped: () => number;
@@ -637,11 +637,8 @@ type ArchiveGuard = ((path: string, entry: ReadEntry | Stats) => boolean) & {
 export function archiveEntryGuard(limits: ArchiveLimits): ArchiveGuard {
   let members = 0, expandedBytes = 0, skipped = 0, violation: string | null = null;
   const reject = (message: string): false => { violation ??= message; return false; };
-  const guard = ((path: string, entry: ReadEntry | Stats): boolean => {
+  const guard = ((path: string, entry: ReadEntry): boolean => {
     if (violation) return false;
-    // `tar` shares one filter type between creation (fs.Stats) and extraction (ReadEntry).
-    // This guard is extraction-only; rejecting the other shape keeps the boundary explicit.
-    if (!("type" in entry)) return reject("unexpected archive metadata");
     if (
       path.length === 0 || path.length > 4096 || path.includes("\0") ||
       path.includes("\\") || posix.isAbsolute(path)
@@ -700,46 +697,19 @@ export async function extractSafeArchive(
   limits: ArchiveLimits,
 ): Promise<number> {
   const guard = archiveEntryGuard(limits);
-  await new Promise<void>((resolveExtraction, reject) => {
-    let settled = false;
-    const input = createReadStream(archive);
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      input.destroy();
-      if (error) reject(error);
-      else resolveExtraction();
-    };
-    const fail = (error: unknown) => {
-      finish(error instanceof Error ? error : new Error(String(error)));
-    };
-    let unpack: Unpack;
-    unpack = new Unpack({
-      cwd: destination,
-      gzip: true,
-      strict: true,
-      preservePaths: false,
-      unlink: true,
-      maxDecompressionRatio: MAX_DECOMPRESSION_RATIO,
-      filter: (path, entry) => {
-        if (guard(path, entry)) return true;
-        // A dropped link is not a violation: the guard says so by leaving `violation` unset, and
-        // extraction continues without it.
-        if (guard.violation() === null) return false;
-        const error = new Error(guard.violation() ?? "archive safety limit exceeded");
-        input.destroy();
-        unpack.abort(error);
-        finish(error);
-        return false;
-      },
-    });
-    input.once("error", fail);
-    unpack.once("error", fail);
-    unpack.once("close", () => {
+  await extract({
+    file: archive,
+    cwd: destination,
+    strict: true,
+    preservePaths: false,
+    unlink: true,
+    maxDecompressionRatio: MAX_DECOMPRESSION_RATIO,
+    filter: (path, entry) => {
+      const allowed = guard(path, entry);
       const violation = guard.violation();
-      finish(violation ? new Error(violation) : undefined);
-    });
-    input.pipe(unpack);
+      if (violation !== null) throw new Error(violation);
+      return allowed;
+    },
   });
   return guard.skipped();
 }
@@ -1291,7 +1261,10 @@ if (import.meta.main) {
         // A link must never reach disk, and must not cost us the rest of the archive: the guard
         // drops it and extraction completes. Both halves are asserted — dropping it silently
         // while still writing it would pass a test that only checked the exit path.
-        await extractSafeArchive(linkArchive, linkDest, { expandedBytes: 1024, members: 10, depth: 4 });
+        const dropped = await extractSafeArchive(linkArchive, linkDest, {
+          expandedBytes: 1024, members: 10, depth: 4,
+        });
+        eq(dropped, 1, "extraction reports the dropped link");
         eq(existsSync(join(linkDest, "root/link")), false, "an archive link is never written");
         const guardedLinks = archiveEntryGuard({ expandedBytes: 1024, members: 10, depth: 4 });
         eq(guardedLinks("root/link", { type: "SymbolicLink", size: 0 } as unknown as ReadEntry), false, "a link member is filtered out");
